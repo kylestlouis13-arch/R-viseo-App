@@ -1,0 +1,33 @@
+import { Navigate, Route, Routes } from "react-router";
+import { Toaster } from "@/components/ui/sonner";
+import AppShell from "@/components/AppShell";
+import Home from "@/pages/Home";
+import Dossiers from "@/pages/Dossiers";
+import Flashcards from "@/pages/Flashcards";
+import Quiz from "@/pages/Quiz";
+import Pomodoro from "@/pages/Pomodoro";
+import NotesPage from "@/pages/Notes";
+import TasksPage from "@/pages/Tasks";
+import Admin from "@/pages/Admin";
+
+// L'application s'ouvre directement. Le code d'accès ne protège que /admin.
+export default function App() {
+  return (
+    <>
+      <Routes>
+        <Route element={<AppShell />}>
+          <Route index element={<Home />} />
+          <Route path="dossiers" element={<Dossiers />} />
+          <Route path="flashcards" element={<Flashcards />} />
+          <Route path="quiz" element={<Quiz />} />
+          <Route path="pomodoro" element={<Pomodoro />} />
+          <Route path="notes" element={<NotesPage />} />
+          <Route path="taches" element={<TasksPage />} />
+          <Route path="admin" element={<Admin />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Route>
+      </Routes>
+      <Toaster />
+    </>
+  );
+}
