@@ -1,0 +1,38 @@
+const ADMIN_TOKEN_KEY = "reviseo_admin_token";
+const NAME_KEY = "reviseo_name";
+const NAME_SKIPPED_KEY = "reviseo_name_skipped";
+const LEGACY_TOKEN_KEY = "reviseo_token";
+
+const read = (key: string) => {
+  try {
+    return localStorage.getItem(key) ?? "";
+  } catch {
+    return "";
+  }
+};
+const write = (key: string, value: string) => {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    /* stockage indisponible */
+  }
+};
+const remove = (key: string) => {
+  try {
+    localStorage.removeItem(key);
+  } catch {
+    /* ignore */
+  }
+};
+
+remove(LEGACY_TOKEN_KEY);
+
+export const getName = () => read(NAME_KEY);
+export const setName = (name: string) => write(NAME_KEY, name);
+
+export const getNameSkipped = () => read(NAME_SKIPPED_KEY) === "1";
+export const setNameSkipped = () => write(NAME_SKIPPED_KEY, "1");
+
+export const getAdminToken = () => read(ADMIN_TOKEN_KEY);
+export const setAdminToken = (token: string) => write(ADMIN_TOKEN_KEY, token);
+export const clearAdminToken = () => remove(ADMIN_TOKEN_KEY);
