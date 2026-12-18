@@ -1,0 +1,110 @@
+const ADMIN_TOKEN_KEY = "reviseo_admin_token";
+const NAME_KEY = "reviseo_name";
+const NAME_SKIPPED_KEY = "reviseo_name_skipped";
+const LEGACY_TOKEN_KEY = "reviseo_token";
+
+const read = (key: string) => {
+  try {
+    return localStorage.getItem(key) ?? "";
+  } catch {
+    return "";
+  }
+};
+const write = (key: string, value: string) => {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    /* stockage indisponible */
+  }
+};
+const remove = (key: string) => {
+  try {
+    localStorage.removeItem(key);
+  } catch {
+    /* ignore */
+  }
+};
+
+remove(LEGACY_TOKEN_KEY);
+
+export const getName = () => read(NAME_KEY);
+export const setName = (name: string) => write(NAME_KEY, name);
+
+export const getNameSkipped = () => read(NAME_SKIPPED_KEY) === "1";
+export const setNameSkipped = () => write(NAME_SKIPPED_KEY, "1");
+
+export const getAdminToken = () => read(ADMIN_TOKEN_KEY);
+export const setAdminToken = (token: string) => write(ADMIN_TOKEN_KEY, token);
+export const clearAdminToken = () => remove(ADMIN_TOKEN_KEY);
+
+import { createHmac, timingSafeEqual } from "node:crypto";
+import { TRPCError } from "@trpc/server";
+
+const ADMIN_CODE = process.env.ADMIN_CODE?.trim() || "2014";
+const SECRET = process.env.ADMIN_SECRET?.trim() || "reviseo-access-secret-v1";
+const ROLE = "admin";
+const TOKEN_TTL_MS = 1000 * 60 * 60 * 24 * 7; // 7 jours
+
+// Au plus 5 mauvais codes toutes les 10 minutes par adresse.
+const MAX_FAILURES = 5;
+const WINDOW_MS = 10 * 60 * 1000;
+const failures = new Map<string, number[]>();
+
+function sign(payload: string): string {
+  return createHmac("sha256", SECRET).update(payload).digest("hex");
+}
+
+function safeEqual(a: string, b: string): boolean {
+  const ba = Buffer.from(a);
+  const bb = Buffer.from(b);
+  return ba.length === bb.length && timingSafeEqual(ba, bb);
+}
+
+export function clientKey(req: Request): string {
+  const fwd = req.headers.get("x-forwarded-for");
+  return fwd?.split(",")[0]?.trim() || req.headers.get("x-real-ip") || "local";
+}
+
+function recentFailures(key: string): number[] {
+  const now = Date.now();
+  const list = (failures.get(key) ?? []).filter((t) => now - t < WINDOW_MS);
+  if (list.length > 0) failures.set(key, list);
+  else failures.delete(key);
+  return list;
+}
+
+export function verifyCodeAndMintToken(code: string, key = "local"): string {
+  if (recentFailures(key).length >= MAX_FAILURES) {
+    throw new TRPCError({
+      code: "TOO_MANY_REQUESTS",
+      message: "Trop d'essais. Réessaie dans quelques minutes.",
+    });
+  }
+  if (!safeEqual(String(code).trim(), ADMIN_CODE)) {
+    failures.set(key, [...recentFailures(key), Date.now()]);
+    throw new TRPCError({ code: "UNAUTHORIZED", message: "Code d'accès incorrect." });
+  }
+  failures.delete(key);
+  const payload = `${ROLE}:${Date.now() + TOKEN_TTL_MS}`;
+  return `${payload}.${sign(payload)}`;
+}
+
+export function assertAdmin(token: string | undefined | null): void {
+  if (!token) {
+    throw new TRPCError({ code: "UNAUTHORIZED", message: "Session administrateur manquante." });
+  }
+  const dot = String(token).lastIndexOf(".");
+  const payload = dot > 0 ? token.slice(0, dot) : "";
+  const sig = dot > 0 ? token.slice(dot + 1) : "";
+  if (!payload || !sig || !safeEqual(sig, sign(payload))) {
+    throw new TRPCError({ code: "UNAUTHORIZED", message: "Session invalide." });
+  }
+  const [role, expiry] = payload.split(":");
+  const exp = Number(expiry);
+  if (role !== ROLE || !Number.isFinite(exp)) {
+    throw new TRPCError({ code: "UNAUTHORIZED", message: "Session invalide." });
+  }
+  if (exp < Date.now()) {
+    throw new TRPCError({ code: "UNAUTHORIZED", message: "Session expirée." });
+  }
+}
